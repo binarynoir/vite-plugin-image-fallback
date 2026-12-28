@@ -115,9 +115,9 @@ export default {
 };
 ```
 
-Every placeholder then gets a dashed outline. Hover it, or click or tap it,
-for a popover that names the missing import and the file and line that
-imported it:
+Every placeholder then gets a dashed outline. Hover it, click or tap it, or
+move to it with Tab, for a popover that names the missing import and the file
+and line that imported it:
 
 ```txt
 plugins/image-fallback.md, line 19
@@ -134,8 +134,9 @@ without the client script.
 
 | Option            | Default                              | Description                                                                                                                    |
 | ----------------- | ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------ |
-| `hover`           | `true`                               | Show the popover on mouse hover. `false` for click and tap only.                                                               |
+| `hover`           | `true`                               | Show the popover on mouse hover. `false` turns off hover.                                                                      |
 | `hoverDelay`      | `300`                                | Milliseconds the mouse rests on a placeholder before the popover shows.                                                        |
+| `keyboard`        | `true`                               | Give each placeholder a tab stop, and show its popover while it has focus.                                                     |
 | `injectStyles`    | `true`                               | Inject the default styles. `false` lets you style `img[src*="#image-fallback="]` and `img[data-image-fallback]` yourself.      |
 | `devPlaceholders` | on a page the Vite dev server served | Find the dev server's placeholders with one `HEAD` request per same-origin image URL, including images added or changed later. |
 

@@ -102,6 +102,8 @@ describe("enableImageFallbackHints", () => {
     vi.advanceTimersByTime(300);
     expect(popover()).not.toBeNull();
     pointer("pointerout", image(), document.getElementById("other"));
+    // Time to move onto the popover, to read or zoom into it.
+    vi.advanceTimersByTime(200);
     expect(popover()).toBeNull();
   });
 

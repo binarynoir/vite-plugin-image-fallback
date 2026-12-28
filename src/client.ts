@@ -1,11 +1,12 @@
 /// <reference lib="dom" />
-// Browser-only: the one module that runs in the page, not at build time.
+// Browser-only: runs in the page, not at build time.
 import { FALLBACK_HEADER, HINT_MARKER, readHint, type ImageFallbackHint } from "./hint.js";
+import { enablePopovers } from "./popover.js";
 
 export interface ImageFallbackHintOptions {
   /**
    * Show a placeholder's popover when the mouse hovers it, in addition to
-   * click and tap. Set to `false` for click and tap only. Default: `true`.
+   * click and tap. Set to `false` to turn off hover. Default: `true`.
    */
   hover?: boolean;
   /**
@@ -14,6 +15,11 @@ export interface ImageFallbackHintOptions {
    * immediately. Set to `0` to show it instantly. Default: `300`.
    */
   hoverDelay?: number;
+  /**
+   * Let the keyboard reach placeholders: each gets a tab stop, and its popover shows
+   * while it has focus. Default: `true`.
+   */
+  keyboard?: boolean;
   /**
    * Inject the default styles: the dashed outline, the `help` cursor and the
    * popover. Set to `false` to style placeholders (`img[src*="#image-fallback="]`)
@@ -45,6 +51,9 @@ ${SELECTOR} {
   outline: 2px dashed var(--image-fallback-hint-error, var(--vp-c-danger-1, #e5484d));
   outline-offset: 2px;
 }
+:is(${SELECTOR}):focus-visible {
+  outline: 3px solid var(--vp-c-brand-1, currentColor);
+}
 .image-fallback-hint-popover {
   position: absolute;
   z-index: 1000;
@@ -59,6 +68,7 @@ ${SELECTOR} {
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   font-size: 0.875rem;
   line-height: 1.45;
+  overflow-wrap: anywhere;
 }
 .image-fallback-hint-popover-location {
   margin-bottom: 0.25rem;
@@ -189,6 +199,7 @@ function locationText(hint: ImageFallbackHint): string {
  *
  * - **Mouse:** hover a placeholder to show it; click to pin it open.
  * - **Touch:** tap a placeholder to show it.
+ * - **Keyboard:** Tab to a placeholder to show it; Enter or Space toggles it.
  * - Tap it again, tap elsewhere, scroll, or press Escape to dismiss.
  *
  * Call once in the browser, in VitePress from your theme's `enhanceApp`:
@@ -212,7 +223,7 @@ function locationText(hint: ImageFallbackHint): string {
 export function enableImageFallbackHints(options: ImageFallbackHintOptions = {}): () => void {
   if (typeof document === "undefined" || typeof window === "undefined") return () => {};
 
-  const { hover = true, hoverDelay = 300, injectStyles = true } = options;
+  const { hover = true, hoverDelay = 300, keyboard = true, injectStyles = true } = options;
   const devPlaceholders = options.devPlaceholders ?? isViteDevPage();
 
   if (!document.getElementById(STYLE_ID)) {
@@ -228,127 +239,33 @@ export function enableImageFallbackHints(options: ImageFallbackHintOptions = {})
     document.head.appendChild(style);
   }
 
-  let popover: HTMLElement | null = null;
-  let anchor: Element | null = null;
-  let pinned = false;
-  // A placeholder the mouse is resting on, waiting out `hoverDelay`.
-  let pending: Element | null = null;
-  let timer: ReturnType<typeof setTimeout> | undefined;
-
-  const close = (): void => {
-    clearTimeout(timer);
-    pending = null;
-    popover?.remove();
-    popover = null;
-    anchor = null;
-    pinned = false;
-  };
-
-  const open = (image: Element): void => {
-    close();
-    const hint = hintFor(image);
-    if (!hint) return;
-    anchor = image;
-
-    const el = document.createElement("div");
-    el.className = "image-fallback-hint-popover";
-    el.setAttribute("role", "tooltip");
-    const location = locationText(hint);
-    if (location) {
-      const where = document.createElement("div");
-      where.className = "image-fallback-hint-popover-location";
-      where.textContent = location;
-      el.append(where);
-    }
-    const message = document.createElement("div");
-    appendWithCode(message, imageFallbackMessage(hint));
-    el.append(message);
-
-    // Measure before placing: hidden but laid out.
-    el.style.visibility = "hidden";
-    document.body.appendChild(el);
-    const rect = image.getBoundingClientRect();
-    const margin = 8;
-    const docWidth = document.documentElement.clientWidth;
-    const left = Math.min(
-      Math.max(rect.left + window.scrollX + rect.width / 2 - el.offsetWidth / 2, margin),
-      Math.max(margin, docWidth - el.offsetWidth - margin) + window.scrollX,
-    );
-    // Prefer above the placeholder; flip below when there isn't room.
-    const above = rect.top - el.offsetHeight - margin;
-    const top = above >= margin ? above : rect.bottom + margin;
-    el.style.left = `${left}px`;
-    el.style.top = `${top + window.scrollY}px`;
-    el.style.visibility = "";
-    popover = el;
-  };
-
-  const placeholderFor = (event: Event): Element | null =>
-    (event.target as Element | null)?.closest?.(SELECTOR) ?? null;
-
-  const onClick = (event: Event): void => {
-    const image = placeholderFor(event);
-    if (!image) {
-      // Clicks inside the popover (to select its text) keep it open.
-      if (!popover?.contains(event.target as Node)) close();
-      return;
-    }
-    // Clicking a pinned placeholder toggles it off; clicking one that is only
-    // showing because of hover pins it open instead.
-    if (image === anchor) {
-      if (pinned) close();
-      else pinned = true;
-      return;
-    }
-    // A placeholder inside a link shouldn't navigate on the tap that reveals it.
-    event.preventDefault();
-    open(image);
-    pinned = !!popover;
-  };
-
-  const onPointerOver = (event: Event): void => {
-    // Touch and pen also emit pointer-over just before a tap; only a real
-    // mouse hover should open on its own.
-    if ((event as PointerEvent).pointerType !== "mouse" || pinned) return;
-    const image = placeholderFor(event);
-    if (!image || image === anchor || image === pending) return;
-    if (hoverDelay <= 0) {
-      open(image);
-      return;
-    }
-    close();
-    pending = image;
-    timer = setTimeout(() => open(image), hoverDelay);
-  };
-
-  const onPointerOut = (event: Event): void => {
-    const current = anchor ?? pending;
-    if ((event as PointerEvent).pointerType !== "mouse" || pinned || !current) return;
-    const next = (event as PointerEvent).relatedTarget as Node | null;
-    if (next && current.contains(next)) return;
-    close();
-  };
-
-  const onKeydown = (event: KeyboardEvent): void => {
-    if (event.key === "Escape") close();
-  };
-
-  document.addEventListener("click", onClick);
-  document.addEventListener("keydown", onKeydown);
-  window.addEventListener("scroll", close, { passive: true });
-  if (hover) {
-    document.addEventListener("pointerover", onPointerOver);
-    document.addEventListener("pointerout", onPointerOut);
-  }
+  const stopPopovers = enablePopovers({
+    selector: SELECTOR,
+    name: "image-fallback-hint-popover",
+    hover,
+    hoverDelay,
+    keyboard,
+    attributes: ["src", DEV_ATTRIBUTE],
+    fill(image, popover) {
+      const hint = hintFor(image);
+      if (!hint) return false;
+      const location = locationText(hint);
+      if (location) {
+        const where = document.createElement("div");
+        where.className = "image-fallback-hint-popover-location";
+        where.textContent = location;
+        popover.append(where);
+      }
+      const message = document.createElement("div");
+      appendWithCode(message, imageFallbackMessage(hint));
+      popover.append(message);
+      return true;
+    },
+  });
   const stopWatching = devPlaceholders ? watchDevPlaceholders() : undefined;
 
   return () => {
     stopWatching?.();
-    close();
-    document.removeEventListener("click", onClick);
-    document.removeEventListener("keydown", onKeydown);
-    window.removeEventListener("scroll", close);
-    document.removeEventListener("pointerover", onPointerOver);
-    document.removeEventListener("pointerout", onPointerOut);
+    stopPopovers();
   };
 }
